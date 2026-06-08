@@ -101,6 +101,58 @@ func TestResolveResetOnIdle(t *testing.T) {
 	}
 }
 
+func TestFindTopLevelSubcommandAfterGlobalFlags(t *testing.T) {
+	cases := []struct {
+		name       string
+		args       []string
+		wantIndex  int
+		wantConfig string
+	}{
+		{
+			name:       "plain subcommand",
+			args:       []string{"relay", "send"},
+			wantIndex:  0,
+			wantConfig: "",
+		},
+		{
+			name:       "config flag before relay",
+			args:       []string{"--config", "/tmp/config.toml", "relay", "send"},
+			wantIndex:  2,
+			wantConfig: "/tmp/config.toml",
+		},
+		{
+			name:       "config equals before send",
+			args:       []string{"--config=/tmp/config.toml", "send", "-p", "demo"},
+			wantIndex:  1,
+			wantConfig: "/tmp/config.toml",
+		},
+		{
+			name:       "log size flag before daemon",
+			args:       []string{"--log-max-size", "20MB", "daemon", "restart"},
+			wantIndex:  2,
+			wantConfig: "",
+		},
+		{
+			name:       "no subcommand",
+			args:       []string{"--config", "/tmp/config.toml", "--force"},
+			wantIndex:  -1,
+			wantConfig: "/tmp/config.toml",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			gotIndex, gotConfig := findTopLevelSubcommand(tc.args)
+			if gotIndex != tc.wantIndex {
+				t.Fatalf("index = %d, want %d", gotIndex, tc.wantIndex)
+			}
+			if gotConfig != tc.wantConfig {
+				t.Fatalf("config = %q, want %q", gotConfig, tc.wantConfig)
+			}
+		})
+	}
+}
+
 func TestApplyProjectStateOverride(t *testing.T) {
 	baseDir := t.TempDir()
 	overrideDir := filepath.Join(t.TempDir(), "override")

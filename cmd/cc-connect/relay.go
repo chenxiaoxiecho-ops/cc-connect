@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"os"
 	"strings"
+
+	"github.com/chenhg5/cc-connect/config"
 )
 
 func runRelay(args []string) {
@@ -57,6 +59,11 @@ func runRelaySend(args []string) {
 				i++
 				dataDir = args[i]
 			}
+		case "--config", "-config":
+			if i+1 < len(args) {
+				i++
+				forwardedConfigPath = args[i]
+			}
 		case "--help", "-h":
 			printRelaySendUsage()
 			return
@@ -88,6 +95,9 @@ func runRelaySend(args []string) {
 	if sessionKey == "" {
 		fmt.Fprintln(os.Stderr, "Error: session key is required (set CC_SESSION_KEY or use --session-key)")
 		os.Exit(1)
+	}
+	if dataDir == "" {
+		dataDir = relayDataDirFromConfig(forwardedConfigPath)
 	}
 
 	sockPath := resolveSocketPath(dataDir)
@@ -126,6 +136,18 @@ func runRelaySend(args []string) {
 	fmt.Print(result.Response)
 }
 
+func relayDataDirFromConfig(configPath string) string {
+	if configPath == "" {
+		return ""
+	}
+	cfg, err := config.Load(configPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Warning: cannot load config %s for relay data_dir: %v\n", configPath, err)
+		return ""
+	}
+	return cfg.DataDir
+}
+
 func printRelayUsage() {
 	fmt.Println(`Usage: cc-connect relay <command> [options]
 
@@ -146,6 +168,7 @@ Options:
   -s, --session-key <key>    Session key (auto-detected from CC_SESSION_KEY env)
   -m, --message <text>       Message to send
       --data-dir <path>      Data directory (default: ~/.cc-connect)
+      --config <path>        Config file; relay uses its data_dir when --data-dir is omitted
   -h, --help                 Show this help
 
 Examples:

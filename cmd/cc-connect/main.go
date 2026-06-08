@@ -29,6 +29,8 @@ var (
 	buildTime = "unknown"
 )
 
+var forwardedConfigPath string
+
 // defaultResetOnIdleMins is applied when a project does not set
 // reset_on_idle_mins. After this many minutes of user inactivity, cc-connect
 // rotates to a fresh session for the next message instead of resuming the
@@ -109,6 +111,53 @@ func preScanLogMaxSizeFlag(args []string) string {
 	return ""
 }
 
+var topLevelSubcommands = map[string]bool{
+	"agent-sid":      true,
+	"check-update":   true,
+	"config":         true,
+	"config-example": true,
+	"cron":           true,
+	"daemon":         true,
+	"doctor":         true,
+	"feishu":         true,
+	"provider":       true,
+	"relay":          true,
+	"send":           true,
+	"sessions":       true,
+	"update":         true,
+	"web":            true,
+	"weixin":         true,
+}
+
+// findTopLevelSubcommand tolerates global flags before a subcommand, e.g.
+// "cc-connect --config /path/config.toml relay send". Without this, those
+// invocations fall through to daemon startup and hit the singleton lock.
+func findTopLevelSubcommand(args []string) (int, string) {
+	var configPath string
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if topLevelSubcommands[arg] {
+			return i, configPath
+		}
+		switch {
+		case arg == "--config" || arg == "-config":
+			if i+1 < len(args) {
+				configPath = args[i+1]
+				i++
+			}
+		case strings.HasPrefix(arg, "--config="):
+			configPath = strings.TrimPrefix(arg, "--config=")
+		case strings.HasPrefix(arg, "-config="):
+			configPath = strings.TrimPrefix(arg, "-config=")
+		case arg == "--log-max-size" || arg == "--observe-channel":
+			if i+1 < len(args) {
+				i++
+			}
+		}
+	}
+	return -1, configPath
+}
+
 type initialModelRefreshStarter interface {
 	StartInitialModelRefresh()
 }
@@ -122,14 +171,18 @@ type providerWiringResult struct {
 func main() {
 	checkUpdateAsync()
 
-	// Handle subcommands before flag parsing
-	if len(os.Args) > 1 {
-		switch os.Args[1] {
+	// Handle subcommands before flag parsing. Global flags such as --config may
+	// appear before the subcommand when another agent constructs the command.
+	if cmdIndex, configPath := findTopLevelSubcommand(os.Args[1:]); cmdIndex >= 0 {
+		cmd := os.Args[1+cmdIndex]
+		args := os.Args[1+cmdIndex+1:]
+		forwardedConfigPath = configPath
+		switch cmd {
 		case "config-example":
 			fmt.Print(ccconnect.ConfigExampleTOML)
 			return
 		case "config":
-			runConfig(os.Args[2:])
+			runConfig(args)
 			return
 		case "update":
 			runUpdate()
@@ -138,37 +191,37 @@ func main() {
 			checkUpdate()
 			return
 		case "provider":
-			runProviderCommand(os.Args[2:])
+			runProviderCommand(args)
 			return
 		case "send":
-			runSend(os.Args[2:])
+			runSend(args)
 			return
 		case "cron":
-			runCron(os.Args[2:])
+			runCron(args)
 			return
 		case "relay":
-			runRelay(os.Args[2:])
+			runRelay(args)
 			return
 		case "sessions":
-			runSessions(os.Args[2:])
+			runSessions(args)
 			return
 		case "agent-sid":
-			runAgentSID(os.Args[2:])
+			runAgentSID(args)
 			return
 		case "daemon":
-			runDaemon(os.Args[2:])
+			runDaemon(args)
 			return
 		case "feishu":
-			runFeishu(os.Args[2:])
+			runFeishu(args)
 			return
 		case "weixin":
-			runWeixin(os.Args[2:])
+			runWeixin(args)
 			return
 		case "doctor":
-			runDoctor(os.Args[2:])
+			runDoctor(args)
 			return
 		case "web":
-			runWeb(os.Args[2:])
+			runWeb(args)
 			return
 		}
 	}

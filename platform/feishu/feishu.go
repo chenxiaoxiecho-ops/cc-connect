@@ -112,6 +112,13 @@ type replyContext struct {
 	sessionKey string
 }
 
+type commentReplyContext struct {
+	fileToken  string
+	fileType   string
+	commentID  string
+	sessionKey string
+}
+
 type Platform struct {
 	mu                         sync.RWMutex
 	platformName               string
@@ -445,6 +452,14 @@ func (p *Platform) Start(handler core.MessageHandler) error {
 			for _, sibling := range p.sharedGroup.allPlatforms() {
 				if err := sibling.onBotMenu(event); err != nil {
 					slog.Error("shared ws: onBotMenu error", "err", err)
+				}
+			}
+			return nil
+		}).
+		OnCustomizedEvent(feishuDriveCommentAddEvent, func(ctx context.Context, event *larkevent.EventReq) error {
+			for _, sibling := range p.sharedGroup.allPlatforms() {
+				if err := sibling.onDriveComment(ctx, event); err != nil {
+					slog.Error("shared ws: onDriveComment error", "err", err)
 				}
 			}
 			return nil
@@ -2330,6 +2345,10 @@ func (p *Platform) formatMergeForwardTree(parentID string, childrenMap map[strin
 }
 
 func (p *Platform) Reply(ctx context.Context, rctx any, content string) error {
+	if rc, ok := rctx.(commentReplyContext); ok {
+		return p.replyFileComment(ctx, rc, content)
+	}
+
 	rc, ok := rctx.(replyContext)
 	if !ok {
 		return fmt.Errorf("%s: invalid reply context type %T", p.tag(), rctx)
@@ -2348,6 +2367,10 @@ func (p *Platform) Reply(ctx context.Context, rctx any, content string) error {
 // is sent as a reply (quoting the original) so the conversation stays threaded.
 // Falls back to creating a standalone message when no message ID exists.
 func (p *Platform) Send(ctx context.Context, rctx any, content string) error {
+	if rc, ok := rctx.(commentReplyContext); ok {
+		return p.replyFileComment(ctx, rc, content)
+	}
+
 	rc, ok := rctx.(replyContext)
 	if !ok {
 		return fmt.Errorf("%s: invalid reply context type %T", p.tag(), rctx)
@@ -2369,6 +2392,9 @@ func (p *Platform) Send(ctx context.Context, rctx any, content string) error {
 func (p *Platform) SendWithStatusFooter(ctx context.Context, rctx any, content, footer string) error {
 	if strings.TrimSpace(footer) == "" {
 		return p.Send(ctx, rctx, content)
+	}
+	if rc, ok := rctx.(commentReplyContext); ok {
+		return p.replyFileComment(ctx, rc, strings.TrimSpace(content+"\n\n"+footer))
 	}
 	rc, ok := rctx.(replyContext)
 	if !ok {
